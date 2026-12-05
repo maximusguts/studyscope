@@ -1,0 +1,57 @@
+<!doctype html>
+<html lang="ru">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>StudyScope</title>
+  <meta name="description" content="Интерактивные уроки: 3D/2D-визуализации, текст урока и вики-статьи рядом.">
+  <link rel="stylesheet" href="css/style.css">
+  <script type="importmap">
+    {
+      "imports": {
+        "three": "https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js",
+        "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.160.0/examples/jsm/",
+        "marked": "https://cdn.jsdelivr.net/npm/marked@12.0.2/lib/marked.esm.js"
+      }
+    }
+  </script>
+</head>
+<body>
+  <header class="topbar">
+    <button id="toggle-nav" class="icon-btn" aria-label="Список уроков" hidden>☰</button>
+    <a href="#/" class="logo"><span class="logo-mark">◎</span> StudyScope</a>
+    <select id="course-select" aria-label="Курс" hidden></select>
+    <div class="spacer"></div>
+    <button id="open-glossary" class="text-btn" hidden>Глоссарий</button>
+  </header>
+
+  <main id="home" hidden>
+    <section class="hero">
+      <h1>Учись, глядя на то, о чём читаешь</h1>
+      <p>Выбери программу. В каждом уроке — интерактивная модель, объяснение рядом и вики-ссылки на все незнакомые слова.</p>
+    </section>
+    <section id="course-list" class="course-grid"></section>
+  </main>
+
+  <div id="workspace" hidden>
+    <nav id="lesson-nav" aria-label="Уроки курса"></nav>
+    <section id="stage">
+      <div id="viewport"></div>
+      <div id="controls" class="controls"></div>
+      <div id="scene-error" class="scene-error" hidden></div>
+    </section>
+    <aside id="reader">
+      <div class="tabs" role="tablist">
+        <button role="tab" data-tab="lesson" class="active">Урок</button>
+        <button role="tab" data-tab="wiki">Вики</button>
+      </div>
+      <article id="lesson-pane" class="pane prose"></article>
+      <article id="wiki-pane" class="pane" hidden></article>
+    </aside>
+  </div>
+
+  <div id="popover" class="popover" hidden></div>
+
+  <script type="module" src="js/app.js"></script>
+</body>
+</html>

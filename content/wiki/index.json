@@ -1,0 +1,92 @@
+{
+  "atom": {
+    "title": "Атом"
+  },
+  "molecule": {
+    "title": "Молекула"
+  },
+  "hydrogen": {
+    "title": "Водород"
+  },
+  "carbon": {
+    "title": "Углерод"
+  },
+  "nitrogen": {
+    "title": "Азот"
+  },
+  "oxygen": {
+    "title": "Кислород"
+  },
+  "covalent-bond": {
+    "title": "Ковалентная связь"
+  },
+  "double-bond": {
+    "title": "Двойная связь"
+  },
+  "lone-pair": {
+    "title": "Неподелённая электронная пара"
+  },
+  "vsepr": {
+    "title": "Теория ОЭПВО"
+  },
+  "bond-angle": {
+    "title": "Валентный угол"
+  },
+  "tetrahedron": {
+    "title": "Тетраэдр"
+  },
+  "electronegativity": {
+    "title": "Электроотрицательность"
+  },
+  "polarity": {
+    "title": "Полярность молекулы"
+  },
+  "hydrogen-bond": {
+    "title": "Водородная связь"
+  },
+  "hybridization": {
+    "title": "Гибридизация орбиталей"
+  },
+  "angstrom": {
+    "title": "Ангстрем"
+  },
+  "gravity": {
+    "title": "Ускорение свободного падения"
+  },
+  "oscillation": {
+    "title": "Колебания"
+  },
+  "period": {
+    "title": "Период колебаний"
+  },
+  "harmonic-oscillator": {
+    "title": "Гармонические колебания"
+  },
+  "small-angle": {
+    "title": "Приближение малых углов"
+  },
+  "damping": {
+    "title": "Затухание"
+  },
+  "pendulum-hint": {
+    "title": "Маятник"
+  },
+  "truss": {
+    "title": "Ферма"
+  },
+  "tension-compression": {
+    "title": "Растяжение и сжатие"
+  },
+  "zero-force-member": {
+    "title": "Нулевой стержень"
+  },
+  "newtons-laws": {
+    "title": "Законы Ньютона"
+  },
+  "support-reaction": {
+    "title": "Реакция опоры"
+  },
+  "statically-determinate": {
+    "title": "Статически определимая система"
+  }
+}

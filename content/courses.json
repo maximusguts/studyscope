@@ -1,0 +1,30 @@
+{
+  "courses": [
+    {
+      "id": "chem-shapes",
+      "title": "Химия: форма молекул",
+      "subject": "Химия",
+      "level": "8–10 класс",
+      "color": "#e5484d",
+      "description": "Почему вода изогнута, метан — тетраэдр, а CO₂ — палочка. Крути молекулы в 3D и смотри на углы.",
+      "lessons": [
+        { "id": "water", "title": "Вода — угловая молекула", "scene": "molecule", "params": { "molecule": "h2o" } },
+        { "id": "ammonia", "title": "Аммиак — пирамида", "scene": "molecule", "params": { "molecule": "nh3" } },
+        { "id": "methane", "title": "Метан — тетраэдр", "scene": "molecule", "params": { "molecule": "ch4" } },
+        { "id": "co2", "title": "CO₂ — линейная молекула", "scene": "molecule", "params": { "molecule": "co2" } }
+      ]
+    },
+    {
+      "id": "phys-mech",
+      "title": "Физика: механика",
+      "subject": "Физика",
+      "level": "9–11 класс",
+      "color": "#3e7bfa",
+      "description": "Колебания маятника и силы в конструкциях: меняй параметры и смотри, что происходит.",
+      "lessons": [
+        { "id": "pendulum", "title": "Математический маятник", "scene": "pendulum", "params": { "length": 1, "amplitude": 20 } },
+        { "id": "truss", "title": "Ферма моста: растяжение и сжатие", "scene": "truss", "params": { "panels": 6 } }
+      ]
+    }
+  ]
+}
