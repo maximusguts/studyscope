@@ -143,7 +143,7 @@ export function mount(el, params, ui, ctx) {
   applyMode();
 
   ui.title(mol.name);
-  ui.select({
+  const modeCtl = ui.select({
     label: 'Модель',
     value: 'ball',
     options: [
@@ -152,14 +152,16 @@ export function mount(el, params, ui, ctx) {
     ],
     onChange: (v) => { mode = v; applyMode(); },
   });
-  ui.toggle({ label: 'Подписи атомов', value: true, onChange: (v) => { labels.domElement.style.display = v ? '' : 'none'; } });
+  const setLabels = (v) => { labels.domElement.style.display = v ? '' : 'none'; };
+  const ctl = {};
+  ctl.labels = ui.toggle({ label: 'Подписи атомов', value: true, onChange: setLabels });
   if (mol.lonePairs.length) {
-    ui.toggle({ label: 'Неподелённые пары', value: true, onChange: (v) => { lonePairs.visible = v; } });
+    ctl.lonePairs = ui.toggle({ label: 'Неподелённые пары', value: true, onChange: (v) => { lonePairs.visible = v; } });
   }
   if (mol.angle) {
-    ui.toggle({ label: `Валентный угол (${angleDeg.toFixed(1)}°)`, value: true, onChange: (v) => { angleGroup.visible = v; } });
+    ctl.angle = ui.toggle({ label: `Валентный угол (${angleDeg.toFixed(1)}°)`, value: true, onChange: (v) => { angleGroup.visible = v; } });
   }
-  ui.toggle({ label: 'Автовращение', value: true, onChange: (v) => { controls.autoRotate = v; } });
+  ctl.autoRotate = ui.toggle({ label: 'Автовращение', value: true, onChange: (v) => { controls.autoRotate = v; } });
   ui.hint('Тяни мышью — вращать, колесо — масштаб. Кликни по атому, чтобы открыть статью.');
 
   // --- наведение и клик по атомам ---
@@ -176,11 +178,11 @@ export function mount(el, params, ui, ctx) {
   }
   function onMove(ev) {
     const hit = pick(ev);
-    if (hovered && hovered !== hit) hovered.material.emissive.setHex(0x000000);
+    if (hovered && hovered !== hit && !glowing.includes(hovered.material)) hovered.material.emissive.setHex(0x000000);
     hovered = hit;
     renderer.domElement.style.cursor = hit ? 'pointer' : '';
     if (hit) {
-      hit.material.emissive.setHex(0x333333);
+      if (!glowing.includes(hit.material)) hit.material.emissive.setHex(0x333333);
       const e = ELEMENTS[hit.userData.el];
       const r = el.getBoundingClientRect();
       tip.textContent = `${e.name} (${hit.userData.el}) — нажми, чтобы прочитать`;
@@ -211,9 +213,59 @@ export function mount(el, params, ui, ctx) {
   });
   ro.observe(el);
 
+  // --- подсветка (для ссылок в тексте урока и ИИ-ассистента) ---
+  const GLOW = new THREE.Color(0xf5a524);
+  let glowing = [];          // материалы, которые сейчас светятся
+  let glowTimer = 0;
+  function targetsOf(target) {
+    const t = String(target).trim();
+    if (t === 'lone-pairs' || t === 'lonePairs') return [lpMat];
+    if (t === 'bonds') return [bondMat];
+    if (/^\d+$/.test(t)) return atomMeshes[Number(t)] ? [atomMeshes[Number(t)].material] : [];
+    return atomMeshes.filter((m) => m.userData.el.toLowerCase() === t.toLowerCase()).map((m) => m.material);
+  }
+  function highlight(target, { duration = 2500 } = {}) {
+    clearTimeout(glowTimer);
+    glowing.forEach((m) => m.emissive.setHex(0x000000));
+    glowing = target == null ? [] : targetsOf(target);
+    if (target === 'lone-pairs' || target === 'lonePairs') { lonePairs.visible = true; ctl.lonePairs?.set(true); }
+    if (target === 'angle') { angleGroup.visible = true; ctl.angle?.set(true); }
+    if (duration > 0 && glowing.length) glowTimer = setTimeout(() => highlight(null), duration);
+    return glowing.length > 0 || target === 'angle';
+  }
+
+  const tunables = {
+    mode: { get: () => mode, set: (v) => { mode = v === 'fill' ? 'fill' : 'ball'; modeCtl.set(mode); applyMode(); }, values: ['ball', 'fill'] },
+    labels: { get: () => labels.domElement.style.display !== 'none', set: (v) => { setLabels(!!v); ctl.labels.set(!!v); } },
+    lonePairs: { get: () => lonePairs.visible, set: (v) => { lonePairs.visible = !!v; ctl.lonePairs?.set(!!v); } },
+    angle: { get: () => angleGroup.visible, set: (v) => { angleGroup.visible = !!v; ctl.angle?.set(!!v); } },
+    autoRotate: { get: () => controls.autoRotate, set: (v) => { controls.autoRotate = !!v; ctl.autoRotate.set(!!v); } },
+  };
+
+  const api = {
+    describe: () => ({
+      scene: 'molecule',
+      title: mol.name,
+      atoms: mol.atoms.map((a, i) => ({ index: i, element: a.el, name: ELEMENTS[a.el].name })),
+      bondAngleDeg: mol.angle ? Number(angleDeg.toFixed(1)) : null,
+      params: Object.fromEntries(Object.entries(tunables).map(([k, p]) => [k, p.get()])),
+      highlightTargets: ['символ элемента (O, H, C, N)', 'индекс атома', 'bonds', 'lone-pairs', 'angle'],
+    }),
+    setParam(name, value) {
+      if (!tunables[name]) return false;
+      tunables[name].set(value === 'true' ? true : value === 'false' ? false : value);
+      return true;
+    },
+    highlight,
+  };
+
   let raf = 0;
-  const loop = () => {
+  const loop = (now = 0) => {
     raf = requestAnimationFrame(loop);
+    if (glowing.length) {
+      const k = 0.35 + 0.35 * Math.sin(now / 160);
+      glowing.forEach((m) => m.emissive.copy(GLOW).multiplyScalar(k));
+    }
     controls.update();
     renderer.render(scene, camera);
     labels.render(scene, camera);
@@ -221,7 +273,9 @@ export function mount(el, params, ui, ctx) {
   loop();
 
   return {
+    api,
     dispose() {
+      clearTimeout(glowTimer);
       cancelAnimationFrame(raf);
       ro.disconnect();
       controls.dispose();

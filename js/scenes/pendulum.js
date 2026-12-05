@@ -13,6 +13,7 @@ export function mount(el, params, ui) {
   let damping = false;
   let ghost = false;
   let paused = false;
+  let hl = null, hlTimer = 0; // подсветка: 'bob' | 'string' | 'graph' | 'gravity' | 'pivot'
 
   let th, w, t, lastCross, measured, history;
   function reset() {
@@ -22,8 +23,9 @@ export function mount(el, params, ui) {
   }
 
   ui.title('Маятник');
-  ui.slider({ label: 'Длина нити L', min: 0.2, max: 3, step: 0.05, value: L, format: (v) => `${v.toFixed(2)} м`, onInput: (v) => { L = v; reset(); } });
-  ui.select({
+  const ctl = {};
+  ctl.length = ui.slider({ label: 'Длина нити L', min: 0.2, max: 3, step: 0.05, value: L, format: (v) => `${v.toFixed(2)} м`, onInput: (v) => { L = v; reset(); } });
+  ctl.g = ui.select({
     label: 'Где качаем',
     value: '9.81',
     options: [
@@ -34,9 +36,9 @@ export function mount(el, params, ui) {
     ],
     onChange: (v) => { g = Number(v); reset(); },
   });
-  ui.slider({ label: 'Начальный угол θ₀', min: 5, max: 170, step: 1, value: amp / DEG, format: (v) => `${v}°`, onInput: (v) => { amp = v * DEG; reset(); } });
-  ui.toggle({ label: 'Сопротивление воздуха', value: false, onChange: (v) => { damping = v; } });
-  ui.toggle({ label: 'Призрак: модель малых углов', value: false, onChange: (v) => { ghost = v; } });
+  ctl.amplitude = ui.slider({ label: 'Начальный угол θ₀', min: 5, max: 170, step: 1, value: amp / DEG, format: (v) => `${v}°`, onInput: (v) => { amp = v * DEG; reset(); } });
+  ctl.damping = ui.toggle({ label: 'Сопротивление воздуха', value: false, onChange: (v) => { damping = v; } });
+  ctl.ghost = ui.toggle({ label: 'Призрак: модель малых углов', value: false, onChange: (v) => { ghost = v; } });
   const tFormula = ui.readout('T = 2π√(L/g)');
   const tMeasured = ui.readout('T измеренный');
   ui.button({ label: 'Пауза / продолжить', onClick: () => { paused = !paused; } });
@@ -95,13 +97,18 @@ export function mount(el, params, ui) {
 
     // нить и груз
     const p = bob(th);
+    const glow = cssVar('--glow') || '#f5a524';
+    const pulse = 0.5 + 0.5 * Math.sin(performance.now() / 160);
+    if (hl === 'string') { c.strokeStyle = glow; c.lineWidth = 8; c.globalAlpha = 0.3 + 0.4 * pulse; c.beginPath(); c.moveTo(pivot.x, pivot.y); c.lineTo(p.x, p.y); c.stroke(); c.globalAlpha = 1; }
+    if (hl === 'bob') { c.fillStyle = glow; c.globalAlpha = 0.3 + 0.4 * pulse; c.beginPath(); c.arc(p.x, p.y, 28, 0, Math.PI * 2); c.fill(); c.globalAlpha = 1; }
+    if (hl === 'pivot') { c.fillStyle = glow; c.globalAlpha = 0.3 + 0.4 * pulse; c.beginPath(); c.arc(pivot.x, pivot.y, 16, 0, Math.PI * 2); c.fill(); c.globalAlpha = 1; }
     c.strokeStyle = fg; c.lineWidth = 2;
     c.beginPath(); c.moveTo(pivot.x, pivot.y); c.lineTo(p.x, p.y); c.stroke();
     c.fillStyle = accent; c.beginPath(); c.arc(p.x, p.y, 16, 0, Math.PI * 2); c.fill();
     c.fillStyle = fg; c.beginPath(); c.arc(pivot.x, pivot.y, 4, 0, Math.PI * 2); c.fill();
 
     // вектор силы тяжести и подпись угла
-    c.strokeStyle = cssVar('--tension'); c.fillStyle = cssVar('--tension'); c.lineWidth = 2;
+    c.strokeStyle = cssVar('--tension'); c.fillStyle = cssVar('--tension'); c.lineWidth = hl === 'gravity' ? 4 + 2 * pulse : 2;
     arrow(c, p.x, p.y, p.x, p.y + 50);
     c.font = '12px ui-monospace, Menlo, monospace';
     c.fillText('mg', p.x + 6, p.y + 48);
@@ -110,8 +117,9 @@ export function mount(el, params, ui) {
 
     // график θ(t) за последние 10 секунд
     const gy = H - graphH - 10, gx = 16, gw = W - 32;
-    c.strokeStyle = border; c.lineWidth = 1;
+    c.strokeStyle = hl === 'graph' ? glow : border; c.lineWidth = hl === 'graph' ? 2 + 2 * pulse : 1;
     c.strokeRect(gx, gy, gw, graphH);
+    c.lineWidth = 1; c.strokeStyle = border;
     c.beginPath(); c.moveTo(gx, gy + graphH / 2); c.lineTo(gx + gw, gy + graphH / 2); c.stroke();
     c.fillStyle = muted; c.fillText('θ(t), последние 10 с', gx + 8, gy + 16);
     const maxA = Math.max(amp, 0.1);
@@ -137,7 +145,36 @@ export function mount(el, params, ui) {
   };
   raf = requestAnimationFrame(loop);
 
-  return { dispose() { cancelAnimationFrame(raf); disposeCanvas(); } };
+  const tunables = {
+    length: { get: () => L, set: (v) => { L = Math.min(3, Math.max(0.2, Number(v))); ctl.length.set(L); reset(); } },
+    g: { get: () => g, set: (v) => { g = Number(v); ctl.g.set(String(v)); reset(); } },
+    amplitude: { get: () => Math.round(amp / DEG), set: (v) => { amp = Math.min(170, Math.max(5, Number(v))) * DEG; ctl.amplitude.set(amp / DEG); reset(); } },
+    damping: { get: () => damping, set: (v) => { damping = !!v; ctl.damping.set(damping); } },
+    ghost: { get: () => ghost, set: (v) => { ghost = !!v; ctl.ghost.set(ghost); } },
+    paused: { get: () => paused, set: (v) => { paused = !!v; } },
+  };
+  const api = {
+    describe: () => ({
+      scene: 'pendulum',
+      params: Object.fromEntries(Object.entries(tunables).map(([k, p]) => [k, p.get()])),
+      units: { length: 'м', g: 'м/с²', amplitude: 'градусы' },
+      state: { angleDeg: Number((th / DEG).toFixed(1)), t: Number(t.toFixed(2)), periodFormula: Number((2 * Math.PI * Math.sqrt(L / g)).toFixed(3)), periodMeasured: measured && Number(measured.toFixed(3)) },
+      highlightTargets: ['bob', 'string', 'pivot', 'gravity', 'graph'],
+    }),
+    setParam(name, value) {
+      if (!tunables[name]) return false;
+      tunables[name].set(value === 'true' ? true : value === 'false' ? false : value);
+      return true;
+    },
+    highlight(target, { duration = 2500 } = {}) {
+      clearTimeout(hlTimer);
+      hl = target || null;
+      if (hl && duration > 0) hlTimer = setTimeout(() => { hl = null; }, duration);
+      return true;
+    },
+  };
+
+  return { api, dispose() { clearTimeout(hlTimer); cancelAnimationFrame(raf); disposeCanvas(); } };
 }
 
 export function arrow(c, x1, y1, x2, y2, head = 8) {

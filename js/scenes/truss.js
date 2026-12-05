@@ -71,26 +71,26 @@ export function mount(el, params, ui) {
   let showValues = true;
   let showDeformed = false;
   let result;
+  let hl = null, hlTimer = 0, anim = 0; // подсветка: kind стержней, 'max-tension', 'max-compression', 'supports', 'load'
 
   ui.title('Ферма моста');
   const panelSlider = ui.slider({
     label: 'Число панелей', min: 3, max: 10, step: 1, value: panels, format: (v) => v,
     onInput: (v) => { panels = v; truss = buildTruss(panels); loadNode = Math.min(loadNode, panels - 1); posSlider.set(loadNode); recompute(); },
   });
-  ui.select({
+  const modeCtl = ui.select({
     label: 'Нагрузка', value: 'point',
     options: [{ value: 'point', label: 'Сосредоточенная (грузовик)' }, { value: 'uniform', label: 'Равномерная (по всем узлам)' }],
     onChange: (v) => { mode = v; recompute(); },
   });
-  ui.slider({ label: 'Величина P', min: 10, max: 300, step: 10, value: P, format: (v) => `${v} кН`, onInput: (v) => { P = v; recompute(); } });
+  const pCtl = ui.slider({ label: 'Величина P', min: 10, max: 300, step: 10, value: P, format: (v) => `${v} кН`, onInput: (v) => { P = v; recompute(); } });
   const posSlider = ui.slider({ label: 'Узел приложения', min: 1, max: 9, step: 1, value: loadNode, format: (v) => `№ ${v}`, onInput: (v) => { loadNode = Math.min(v, panels - 1); recompute(); } });
-  ui.toggle({ label: 'Подписи усилий, кН', value: true, onChange: (v) => { showValues = v; draw(); } });
-  ui.toggle({ label: 'Прогиб (сильно преувеличен)', value: false, onChange: (v) => { showDeformed = v; draw(); } });
+  const valCtl = ui.toggle({ label: 'Подписи усилий, кН', value: true, onChange: (v) => { showValues = v; draw(); } });
+  const defCtl = ui.toggle({ label: 'Прогиб (сильно преувеличен)', value: false, onChange: (v) => { showDeformed = v; draw(); } });
   const maxT = ui.readout('Макс. растяжение');
   const maxC = ui.readout('Макс. сжатие');
   const reac = ui.readout('Реакции опор');
   ui.hint('Кликни по нижнему узлу, чтобы переставить груз.');
-  void panelSlider;
 
   function loads() {
     if (mode === 'uniform') {
@@ -137,6 +137,22 @@ export function mount(el, params, ui) {
       c.beginPath(); c.moveTo(...np[m.a]); c.lineTo(...np[m.b]); c.stroke();
     });
     c.setLineDash([]);
+
+    // подсветка
+    if (hl) {
+      const pulse = 0.5 + 0.5 * Math.sin(performance.now() / 160);
+      c.strokeStyle = '#f5a524'; c.globalAlpha = 0.35 + 0.45 * pulse; c.lineWidth = 16; c.lineCap = 'round';
+      const iMaxT = forces.indexOf(Math.max(...forces)), iMaxC = forces.indexOf(Math.min(...forces));
+      truss.members.forEach((m, i) => {
+        const on = m.kind === hl || (hl === 'max-tension' && i === iMaxT) || (hl === 'max-compression' && i === iMaxC)
+          || (hl === 'top' && m.kind === 'верхний пояс') || (hl === 'bottom' && m.kind === 'нижний пояс') || (hl === 'diagonal' && m.kind === 'раскос');
+        if (on) { c.beginPath(); c.moveTo(...np[m.a]); c.lineTo(...np[m.b]); c.stroke(); }
+      });
+      c.fillStyle = '#f5a524';
+      if (hl === 'supports') [np[0], np[panels]].forEach(([x, y]) => { c.beginPath(); c.arc(x, y + 12, 24, 0, Math.PI * 2); c.fill(); });
+      if (hl === 'load') loads().forEach(([n]) => { const [x, y] = np[n]; c.beginPath(); c.arc(x, y - 40, 22, 0, Math.PI * 2); c.fill(); });
+      c.globalAlpha = 1; c.lineCap = 'butt';
+    }
 
     // узлы
     np.forEach(([x, y]) => { c.fillStyle = fg; c.beginPath(); c.arc(x, y, 4, 0, Math.PI * 2); c.fill(); });
@@ -211,8 +227,44 @@ export function mount(el, params, ui) {
   const mq = matchMedia('(prefers-color-scheme: dark)');
   mq.addEventListener('change', draw);
 
+  const tunables = {
+    panels: { get: () => panels, set: (v) => { panels = Math.min(10, Math.max(3, Math.round(v))); panelSlider.set(panels); truss = buildTruss(panels); loadNode = Math.min(loadNode, panels - 1); posSlider.set(loadNode); recompute(); } },
+    load: { get: () => P, set: (v) => { P = Math.min(300, Math.max(10, Number(v))); pCtl.set(P); recompute(); } },
+    mode: { get: () => mode, set: (v) => { mode = v === 'uniform' ? 'uniform' : 'point'; modeCtl.set(mode); recompute(); } },
+    loadNode: { get: () => loadNode, set: (v) => { loadNode = Math.min(panels - 1, Math.max(1, Math.round(v))); posSlider.set(loadNode); recompute(); } },
+    showValues: { get: () => showValues, set: (v) => { showValues = !!v; valCtl.set(showValues); draw(); } },
+    deformed: { get: () => showDeformed, set: (v) => { showDeformed = !!v; defCtl.set(showDeformed); draw(); } },
+  };
+  const api = {
+    describe: () => ({
+      scene: 'truss',
+      params: Object.fromEntries(Object.entries(tunables).map(([k, p]) => [k, p.get()])),
+      units: { load: 'кН' },
+      results: {
+        maxTension: Number(Math.max(0, ...result.forces).toFixed(1)),
+        maxCompression: Number(Math.abs(Math.min(0, ...result.forces)).toFixed(1)),
+        reactions: [Number(result.reactions[1].toFixed(1)), Number(result.reactions[2].toFixed(1))],
+      },
+      highlightTargets: ['top', 'bottom', 'diagonal', 'max-tension', 'max-compression', 'supports', 'load'],
+    }),
+    setParam(name, value) {
+      if (!tunables[name]) return false;
+      tunables[name].set(value === 'true' ? true : value === 'false' ? false : value);
+      return true;
+    },
+    highlight(target, { duration = 2500 } = {}) {
+      clearTimeout(hlTimer); cancelAnimationFrame(anim);
+      hl = target || null;
+      const tick = () => { draw(); if (hl) anim = requestAnimationFrame(tick); };
+      tick();
+      if (hl && duration > 0) hlTimer = setTimeout(() => { hl = null; }, duration);
+      return true;
+    },
+  };
+
   recompute();
   return {
-    dispose() { canvas.removeEventListener('click', onClick); mq.removeEventListener('change', draw); disposeCanvas(); },
+    api,
+    dispose() { clearTimeout(hlTimer); cancelAnimationFrame(anim); canvas.removeEventListener('click', onClick); mq.removeEventListener('change', draw); disposeCanvas(); },
   };
 }

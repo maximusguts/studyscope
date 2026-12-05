@@ -1,0 +1,31 @@
+{
+  "country": "UA",
+  "note": "ЧЕРНЕТКА. Розділи складені за структурою чинних навчальних програм; перед публікацією звірити з документами МОН/ІМЗО (див. docs/curriculum-ua.md) і змінити status на verified.",
+  "subjects": [
+    { "id": "physics", "title": "Фізика", "color": "#3e7bfa" },
+    { "id": "chemistry", "title": "Хімія", "color": "#e5484d" }
+  ],
+  "topics": [
+    { "id": "phys-7-intro",      "subject": "physics", "grade": 7, "title": "Фізика як природнича наука. Пізнання природи", "status": "draft" },
+    { "id": "phys-7-motion",     "subject": "physics", "grade": 7, "title": "Механічний рух", "status": "draft" },
+    { "id": "phys-7-forces",     "subject": "physics", "grade": 7, "title": "Взаємодія тіл. Сила", "status": "draft" },
+    { "id": "phys-7-work",       "subject": "physics", "grade": 7, "title": "Механічна робота та енергія", "status": "draft" },
+    { "id": "phys-8-heat",       "subject": "physics", "grade": 8, "title": "Теплові явища", "status": "draft" },
+    { "id": "phys-8-current",    "subject": "physics", "grade": 8, "title": "Електричне поле. Електричний струм", "status": "draft" },
+    { "id": "phys-9-magnet",     "subject": "physics", "grade": 9, "title": "Магнітне поле", "status": "draft" },
+    { "id": "phys-9-light",      "subject": "physics", "grade": 9, "title": "Світлові явища", "status": "draft" },
+    { "id": "phys-9-waves",      "subject": "physics", "grade": 9, "title": "Механічні та електромагнітні хвилі", "status": "draft" },
+    { "id": "phys-9-nuclear",    "subject": "physics", "grade": 9, "title": "Фізика атома та атомного ядра", "status": "draft" },
+    { "id": "phys-9-conservation","subject": "physics", "grade": 9, "title": "Рух і взаємодія. Закони збереження", "status": "draft" },
+
+    { "id": "chem-7-basics",     "subject": "chemistry", "grade": 7, "title": "Початкові хімічні поняття", "status": "draft" },
+    { "id": "chem-7-oxygen",     "subject": "chemistry", "grade": 7, "title": "Кисень", "status": "draft" },
+    { "id": "chem-7-water",      "subject": "chemistry", "grade": 7, "title": "Вода", "status": "draft" },
+    { "id": "chem-8-classes",    "subject": "chemistry", "grade": 8, "title": "Основні класи неорганічних сполук", "status": "draft" },
+    { "id": "chem-8-periodic",   "subject": "chemistry", "grade": 8, "title": "Періодичний закон і періодична система. Будова атома", "status": "draft" },
+    { "id": "chem-8-bonding",    "subject": "chemistry", "grade": 8, "title": "Хімічний зв'язок і будова речовини", "status": "draft" },
+    { "id": "chem-9-solutions",  "subject": "chemistry", "grade": 9, "title": "Розчини", "status": "draft" },
+    { "id": "chem-9-reactions",  "subject": "chemistry", "grade": 9, "title": "Хімічні реакції", "status": "draft" },
+    { "id": "chem-9-organic",    "subject": "chemistry", "grade": 9, "title": "Початкові поняття про органічні сполуки", "status": "draft" }
+  ]
+}

@@ -22,7 +22,7 @@
     <a href="#/" class="logo"><span class="logo-mark">◎</span> StudyScope</a>
     <select id="course-select" aria-label="Курс" hidden></select>
     <div class="spacer"></div>
-    <button id="open-glossary" class="text-btn" hidden>Глоссарий</button>
+    <button id="open-search" class="search-btn" aria-label="Поиск по темам"><span>⌕</span><span class="search-btn-text">Поиск по темам</span><kbd>⌘K</kbd></button>
   </header>
 
   <main id="home" hidden>
@@ -41,16 +41,25 @@
       <div id="scene-error" class="scene-error" hidden></div>
     </section>
     <aside id="reader">
-      <div class="tabs" role="tablist">
-        <button role="tab" data-tab="lesson" class="active">Урок</button>
-        <button role="tab" data-tab="wiki">Вики</button>
+      <div class="reader-bar" role="toolbar" aria-label="Панель чтения">
+        <button data-view="lesson" class="active">Урок</button>
+        <button data-view="glossary">Глоссарий</button>
+        <button data-view="sources">Источники</button>
       </div>
-      <article id="lesson-pane" class="pane prose"></article>
-      <article id="wiki-pane" class="pane" hidden></article>
+      <article id="reader-body" class="pane"></article>
     </aside>
   </div>
 
   <div id="popover" class="popover" hidden></div>
+  <div id="link-picker" class="link-picker" role="dialog" aria-label="Выбор источника" hidden></div>
+
+  <div id="search-overlay" class="overlay" hidden>
+    <div class="search-box" role="dialog" aria-label="Поиск по темам">
+      <input id="search-input" type="search" placeholder="Найти урок, термин или тему программы…" autocomplete="off" aria-label="Поиск">
+      <div id="search-results" class="search-results"></div>
+      <div class="search-foot"><span><kbd>↑</kbd><kbd>↓</kbd> выбрать</span><span><kbd>Enter</kbd> открыть</span><span><kbd>Esc</kbd> закрыть</span></div>
+    </div>
+  </div>
 
   <script type="module" src="js/app.js"></script>
 </body>
