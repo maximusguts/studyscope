@@ -1,7 +1,7 @@
-// Слой доступа к данным. Сейчас контент берётся из статических файлов в content/,
-// позже этот же интерфейс будет читать из Supabase (таблицы courses, lessons,
-// glossary_terms, curriculum_topics — см. supabase/migrations/0001_init.sql).
-// Остальной код приложения знает только про функции этого модуля.
+// Слой доступа к данным. Сначала читает контент из Supabase (таблицы courses,
+// lessons, glossary_terms, curriculum_topics — см. supabase/migrations/), а если
+// база недоступна — из статических файлов в content/. Остальной код приложения
+// знает только про функции этого модуля.
 
 const cache = new Map();
 
@@ -19,9 +19,46 @@ async function json(url) {
 
 export const WIKI_RE = /\[\[([a-z0-9-]+)(?:\|([^\]]+))?\]\]/g;
 
-const db = { courses: [], terms: {}, curriculum: { subjects: [], topics: [] } };
+const db = { courses: [], terms: {}, curriculum: { subjects: [], topics: [] }, source: 'files' };
+const bodies = new Map(); // тексты из базы: 'lesson:course/id' | 'term:slug' → markdown
 
-export async function init() {
+async function loadFromSupabase() {
+  const { supabase } = await import('./supabase.js');
+  const ok = ({ data, error }) => { if (error) throw error; return data; };
+  const [subjects, topics, courses, terms] = await Promise.all([
+    supabase.from('subjects').select('id,title,color').order('sort').then(ok),
+    supabase.from('curriculum_topics').select('code,subject_id,grade,title,status').order('sort').then(ok),
+    supabase.from('courses')
+      .select('id,subject_id,title,description,level,color,sort,lessons(id,title,body_md,scene,scene_params,sort,lesson_topics(curriculum_topics(code)))')
+      .order('sort').then(ok),
+    supabase.from('glossary_terms').select('slug,title,body_md,sources').then(ok),
+  ]);
+  if (!courses.length) throw new Error('в базе нет курсов');
+  const subjTitle = Object.fromEntries(subjects.map((s) => [s.id, s.title]));
+  bodies.clear();
+  db.curriculum = {
+    subjects,
+    topics: topics.map((t) => ({ id: t.code, subject: t.subject_id, grade: t.grade, title: t.title, status: t.status })),
+  };
+  db.courses = courses.map((c) => ({
+    id: c.id, title: c.title, subject: subjTitle[c.subject_id] || '', level: c.level,
+    color: c.color, description: c.description,
+    lessons: c.lessons.sort((a, b) => a.sort - b.sort).map((l) => {
+      bodies.set(`lesson:${c.id}/${l.id}`, l.body_md);
+      return {
+        id: l.id, title: l.title, scene: l.scene, params: l.scene_params || {},
+        topics: l.lesson_topics.map((x) => x.curriculum_topics?.code).filter(Boolean),
+      };
+    }),
+  }));
+  db.terms = Object.fromEntries(terms.map((t) => {
+    bodies.set(`term:${t.slug}`, t.body_md);
+    return [t.slug, { title: t.title, sources: t.sources }];
+  }));
+  db.source = 'supabase';
+}
+
+async function loadFromFiles() {
   const [courses, terms, curriculum] = await Promise.all([
     json('content/courses.json'),
     json('content/wiki/index.json'),
@@ -30,9 +67,23 @@ export async function init() {
   db.courses = courses.courses;
   db.terms = terms;
   db.curriculum = curriculum;
+  db.source = 'files';
+}
+
+export async function init() {
+  // ?source=files — принудительно читать из файлов (для отладки)
+  const forceFiles = new URLSearchParams(location.search).get('source') === 'files';
+  try {
+    if (forceFiles) throw new Error('source=files');
+    await Promise.race([loadFromSupabase(), new Promise((_, rej) => setTimeout(() => rej(new Error('timeout')), 6000))]);
+  } catch (e) {
+    if (!forceFiles) console.warn('[data] Supabase недоступен, читаю content/:', e.message || e);
+    await loadFromFiles();
+  }
   return db;
 }
 
+export const source = () => db.source;
 export const courses = () => db.courses;
 export const course = (id) => db.courses.find((c) => c.id === id);
 export const terms = () => db.terms;
@@ -40,8 +91,15 @@ export const term = (slug) => db.terms[slug];
 export const topic = (id) => db.curriculum.topics.find((t) => t.id === id);
 export const subject = (id) => db.curriculum.subjects.find((s) => s.id === id);
 
-export const lessonBody = (courseId, lessonId) => text(`content/lessons/${courseId}/${lessonId}.md`);
-export const termBody = (slug) => (db.terms[slug] ? text(`content/wiki/${slug}.md`) : Promise.resolve(null));
+export const lessonBody = (courseId, lessonId) => {
+  const k = `lesson:${courseId}/${lessonId}`;
+  return bodies.has(k) ? Promise.resolve(bodies.get(k)) : text(`content/lessons/${courseId}/${lessonId}.md`);
+};
+export const termBody = (slug) => {
+  if (!db.terms[slug]) return Promise.resolve(null);
+  const k = `term:${slug}`;
+  return bodies.has(k) ? Promise.resolve(bodies.get(k)) : text(`content/wiki/${slug}.md`);
+};
 
 // ---------- индекс для поиска и упоминаний ----------
 // Строится один раз в фоне: тексты всех уроков и статей.
