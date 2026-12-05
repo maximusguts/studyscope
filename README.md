@@ -86,12 +86,13 @@ export function mount(container, params, ui, ctx) {
 Миграции выполняются по порядку в SQL Editor:
 1. `supabase/migrations/0001_init.sql` — схема.
 2. `supabase/migrations/0002_grants.sql` — права ролей Data API, коды тем.
-3. `supabase/seed.sql` — контент из `content/`. Пересобрать: `python3 tools/build_seed.py`, затем снова выполнить (строки обновляются, не дублируются).
+3. `supabase/migrations/0003_role_admin_bootstrap.sql` — роль можно назначить из SQL Editor (первый админ).
+4. `supabase/seed.sql` — контент из `content/`. Пересобрать: `python3 tools/build_seed.py`, затем снова выполнить (строки обновляются, не дублируются).
 
 ## План
 
 1. ✅ Библиотека: уроки, модели, глоссарий, поиск, источники.
-2. ⏳ Supabase: ✅ контент в БД; вход (email / Google), профиль и интересы.
+2. ⏳ Supabase: ✅ контент в БД; ✅ вход (email / Google), профиль и интересы.
 3. Тесты в уроках → освоение тем → «слабые темы» и рекомендации на странице студента.
 4. Редактор контента для editor/admin, история правок.
 5. ИИ-ассистент (Claude API через серверную функцию Supabase): чат на главной и в уроке, знает контекст урока, подсвечивает и меняет параметры модели через API визуализаций.

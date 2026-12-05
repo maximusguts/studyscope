@@ -4,6 +4,7 @@ import * as data from './data.js';
 import { WIKI_RE } from './data.js';
 import { loadScene } from './scenes/index.js';
 import { createUI } from './ui.js';
+import { initAccount, renderProfilePage, onChange as onAccountChange } from './account.js';
 
 const $ = (sel) => document.querySelector(sel);
 const els = {
@@ -41,12 +42,13 @@ function renderMarkdown(md) {
 }
 
 // =====================================================================
-// Маршруты:  #/  |  #/курс  |  #/курс/урок  |  #/term/slug
+// Маршруты:  #/  |  #/курс  |  #/курс/урок  |  #/term/slug  |  #/me
 // =====================================================================
 async function route() {
   closePicker(); hidePopover(); closeSearch();
   const [, a, b] = location.hash.replace(/^#/, '').split('/');
   if (a === 'term' && b) return showTermPage(b);
+  if (a === 'me') return showProfile();
   const course = data.course(a);
   if (!course) return showHome();
   const lesson = course.lessons.find((l) => l.id === b) || course.lessons[0];
@@ -87,6 +89,16 @@ async function showTermPage(slug) {
   document.title = `${t?.title || slug} — StudyScope`;
   els.courseList.innerHTML = `<div class="term-page pane">${await termHtml(slug, { back: false })}</div>`;
   fillTermExtras(els.courseList, slug);
+}
+
+// профиль студента
+function showProfile() {
+  disposeScene();
+  state.course = state.lesson = null;
+  setChrome('home');
+  els.home.classList.add('term-mode');
+  document.title = 'Мой профиль — StudyScope';
+  renderProfilePage(els.courseList);
 }
 
 function plural(n, one, few, many) {
@@ -561,6 +573,8 @@ async function init() {
   await data.init();
   els.courseSelect.innerHTML = data.courses().map((c) => `<option value="${c.id}">${c.title}</option>`).join('');
   bindEvents();
+  await initAccount();
+  onAccountChange((event) => { if (location.hash.startsWith('#/me') && event !== 'PROFILE_UPDATED') route(); });
   route();
   const isMac = /Mac|iPhone|iPad/.test(navigator.platform);
   els.openSearch.querySelector('kbd').textContent = isMac ? '⌘K' : 'Ctrl K';
