@@ -4,7 +4,7 @@ import * as data from './data.js';
 import { WIKI_RE } from './data.js';
 import { loadScene } from './scenes/index.js';
 import { createUI } from './ui.js';
-import { initAccount, renderProfilePage, onChange as onAccountChange } from './account.js';
+import { initAccount, renderProfilePage, renderAuthPage, AUTH_PAGES, onChange as onAccountChange } from './account.js';
 
 const $ = (sel) => document.querySelector(sel);
 const els = {
@@ -42,13 +42,14 @@ function renderMarkdown(md) {
 }
 
 // =====================================================================
-// Маршруты:  #/  |  #/курс  |  #/курс/урок  |  #/term/slug  |  #/me
+// Маршруты:  #/  |  #/курс  |  #/курс/урок  |  #/term/slug  |  #/me  |  #/login, #/register, …
 // =====================================================================
 async function route() {
   closePicker(); hidePopover(); closeSearch();
   const [, a, b] = location.hash.replace(/^#/, '').split('/');
   if (a === 'term' && b) return showTermPage(b);
   if (a === 'me') return showProfile();
+  if (AUTH_PAGES.includes(a)) return showAuthPage(a);
   const course = data.course(a);
   if (!course) return showHome();
   const lesson = course.lessons.find((l) => l.id === b) || course.lessons[0];
@@ -99,6 +100,17 @@ function showProfile() {
   els.home.classList.add('term-mode');
   document.title = 'Мой профиль — StudyScope';
   renderProfilePage(els.courseList);
+}
+
+// вход, регистрация, сброс пароля — отдельные страницы
+function showAuthPage(page) {
+  disposeScene();
+  state.course = state.lesson = null;
+  setChrome('home');
+  els.home.classList.add('term-mode');
+  const titles = { login: 'Вход', register: 'Регистрация', 'check-email': 'Проверь почту', reset: 'Сброс пароля', 'new-password': 'Новый пароль' };
+  document.title = `${titles[page]} — StudyScope`;
+  renderAuthPage(els.courseList, page);
 }
 
 function plural(n, one, few, many) {
@@ -574,7 +586,10 @@ async function init() {
   els.courseSelect.innerHTML = data.courses().map((c) => `<option value="${c.id}">${c.title}</option>`).join('');
   bindEvents();
   await initAccount();
-  onAccountChange((event) => { if (location.hash.startsWith('#/me') && event !== 'PROFILE_UPDATED') route(); });
+  onAccountChange((event) => {
+    const page = location.hash.replace(/^#\/?/, '').split('/')[0];
+    if ((page === 'me' || AUTH_PAGES.includes(page)) && event !== 'PROFILE_UPDATED' && event !== 'PASSWORD_RECOVERY') route();
+  });
   route();
   const isMac = /Mac|iPhone|iPad/.test(navigator.platform);
   els.openSearch.querySelector('kbd').textContent = isMac ? '⌘K' : 'Ctrl K';

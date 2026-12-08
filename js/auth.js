@@ -27,6 +27,7 @@ async function loadProfile() {
 export async function init() {
   supabase.auth.onAuthStateChange((event, s) => {
     session = s;
+    if (s) clearPending();
     // запрос к базе внутри колбэка может зависнуть — выносим из него
     setTimeout(async () => {
       await loadProfile();
@@ -38,6 +39,7 @@ export async function init() {
   });
   const { data } = await supabase.auth.getSession();
   session = data.session;
+  if (session) clearPending();
   await loadProfile();
 }
 
@@ -70,8 +72,65 @@ export async function signUp(email, password, displayName) {
     email, password,
     options: { data: { display_name: displayName || undefined }, emailRedirectTo: redirectTo() },
   }));
-  // session === null → нужно подтвердить почту
+  // Почта уже занята: при включённом подтверждении Supabase не выдаёт ошибку,
+  // а возвращает пользователя без identities (чтобы не раскрывать, кто зарегистрирован).
+  if (data.user && !data.session && data.user.identities?.length === 0) {
+    throw new Error('Эта почта уже зарегистрирована. Войди или сбрось пароль.');
+  }
+  if (!data.session) setPending(email);
   return { needsConfirm: !data.session };
+}
+
+// повторно отправить письмо подтверждения
+export const resendConfirmation = (email) =>
+  wrap(supabase.auth.resend({ type: 'signup', email, options: { emailRedirectTo: redirectTo() } }));
+
+// ---------- статус «ждём подтверждения почты» (переживает перезагрузку) ----------
+const PENDING_KEY = 'ss.pendingSignup';
+export function pending() {
+  try {
+    const p = JSON.parse(localStorage.getItem(PENDING_KEY));
+    if (p && Date.now() - p.at < 24 * 3600e3) return p;   // ссылка Supabase живёт сутки
+  } catch {}
+  localStorage.removeItem(PENDING_KEY);
+  return null;
+}
+function setPending(email) { localStorage.setItem(PENDING_KEY, JSON.stringify({ email, at: Date.now() })); }
+export function clearPending() { localStorage.removeItem(PENDING_KEY); }
+
+// ---------- защита от спама запросами (на стороне браузера) ----------
+// Настоящие лимиты стоят в Supabase (Auth → Rate Limits); это — чтобы не упираться в них
+// и не слать письма пачками. Время хранится в localStorage, перезагрузка не обнуляет.
+const COOLDOWN = { email: 60, signin: 0 };
+const cdKey = (action) => `ss.cooldown.${action}`;
+export function cooldownLeft(action) {
+  const until = Number(localStorage.getItem(cdKey(action)) || 0);
+  return Math.max(0, Math.ceil((until - Date.now()) / 1000));
+}
+function startCooldown(action, seconds) {
+  localStorage.setItem(cdKey(action), String(Date.now() + seconds * 1000));
+}
+// после неудачных входов пауза растёт: 3 ошибки → 15 с, 4 → 30 с, 5 → 60 с …
+const FAIL_KEY = 'ss.signinFails';
+function signinFailed() {
+  const n = Number(localStorage.getItem(FAIL_KEY) || 0) + 1;
+  localStorage.setItem(FAIL_KEY, String(n));
+  if (n >= 3) startCooldown('signin', Math.min(300, 15 * 2 ** (n - 3)));
+}
+// обёртка: проверяет паузу, выполняет запрос, ставит паузу
+export async function guarded(action, fn) {
+  const left = cooldownLeft(action);
+  if (left) throw new Error(`Подожди ${left} с перед следующей попыткой.`);
+  try {
+    const r = await fn();
+    if (action === 'signin') localStorage.removeItem(FAIL_KEY);
+    if (COOLDOWN[action]) startCooldown(action, COOLDOWN[action]);
+    return r;
+  } catch (e) {
+    if (action === 'signin') signinFailed();
+    if (/слишком много попыток/i.test(e.message)) startCooldown(action, 120);
+    throw e;
+  }
 }
 
 export const signInWithProvider = (provider) =>

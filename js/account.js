@@ -1,4 +1,5 @@
-// UI аккаунта: кнопка в шапке, окно входа/регистрации, страница профиля (#/me).
+// UI аккаунта: кнопка в шапке, отдельные страницы входа/регистрации, профиль (#/me).
+// Маршруты: #/login  #/register  #/check-email  #/reset  #/new-password  #/me
 import * as auth from './auth.js';
 import * as data from './data.js';
 
@@ -10,54 +11,53 @@ export const INTERESTS = [
   ['electronics', 'Электроника'], ['earth', 'Науки о Земле'], ['history-of-science', 'История науки'],
 ];
 const ROLE_LABEL = { student: 'Студент', editor: 'Редактор', admin: 'Администратор' };
+export const AUTH_PAGES = ['login', 'register', 'check-email', 'reset', 'new-password'];
+const MIN_PASSWORD = 8;
 
 const esc = (s) => String(s ?? '').replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]);
 let els = {};
-let mode = 'signin';
-let lastEmail = '';
+let timer = null;        // обратный отсчёт на кнопках
+let notice = null;       // сообщение для следующей страницы {text, kind}
+
+// куда вернуть после входа
+const RETURN_KEY = 'ss.returnTo';
+function rememberReturn() {
+  const h = location.hash;
+  const page = h.replace(/^#\/?/, '').split('/')[0];
+  if (!AUTH_PAGES.includes(page)) sessionStorage.setItem(RETURN_KEY, h || '#/');
+}
+function goBackAfterAuth() {
+  const to = sessionStorage.getItem(RETURN_KEY);
+  sessionStorage.removeItem(RETURN_KEY);
+  location.hash = to && to !== '#/' ? to : '#/me';
+}
+const go = (page, msg) => { if (msg) notice = msg; location.hash = `#/${page}`; };
 
 // ---------------------------------------------------------------------
 export async function initAccount() {
   document.querySelector('.topbar').insertAdjacentHTML('beforeend', `
     <div class="account">
-      <button id="account-btn" class="account-btn" aria-haspopup="menu"></button>
+      <a id="account-btn" class="account-btn" href="#/login"></a>
       <div id="account-menu" class="account-menu" role="menu" hidden>
         <a href="#/me" role="menuitem">Мой профиль</a>
         <button data-account="signout" role="menuitem">Выйти</button>
       </div>
     </div>`);
-  document.body.insertAdjacentHTML('beforeend', `
-    <div id="auth-overlay" class="overlay" hidden>
-      <div class="auth-box" role="dialog" aria-modal="true" aria-label="Вход"></div>
-    </div>`);
-  els = {
-    btn: document.getElementById('account-btn'), menu: document.getElementById('account-menu'),
-    overlay: document.getElementById('auth-overlay'), box: document.querySelector('#auth-overlay .auth-box'),
-  };
+  els = { btn: document.getElementById('account-btn'), menu: document.getElementById('account-menu') };
 
-  els.btn.addEventListener('click', () => {
-    if (!auth.user()) return openAuth('signin');
+  els.btn.addEventListener('click', (e) => {
+    if (!auth.user()) { rememberReturn(); return; }   // обычная ссылка на #/login
+    e.preventDefault();
     els.menu.hidden = !els.menu.hidden;
   });
   document.addEventListener('click', (e) => {
     if (!e.target.closest('.account')) els.menu.hidden = true;
-    const a = e.target.closest('[data-account]');
-    if (!a) return;
-    e.preventDefault();
-    const act = a.dataset.account;
-    if (act === 'signout') { els.menu.hidden = true; auth.signOut(); }
-    else if (act === 'close') closeAuth();
-    else openAuth(act); // signin | signup | reset
+    const a = e.target.closest('[data-account="signout"]');
+    if (a) { e.preventDefault(); els.menu.hidden = true; auth.signOut().then(() => { location.hash = '#/'; }); }
+    const login = e.target.closest('a[href="#/login"], a[href="#/register"]');
+    if (login && !login.closest('.auth-page')) rememberReturn();
   });
   addEventListener('hashchange', () => { els.menu.hidden = true; });
-  els.overlay.addEventListener('mousedown', (e) => { if (e.target === els.overlay) closeAuth(); });
-  document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && !els.overlay.hidden) closeAuth(); });
-  els.box.addEventListener('submit', onSubmit);
-  els.box.addEventListener('click', async (e) => {
-    const p = e.target.closest('[data-provider]');
-    if (!p) return;
-    try { await auth.signInWithProvider(p.dataset.provider); } catch (err) { showMsg(err.message, 'error'); }
-  });
 
   renderButton();
   try { await auth.init(); } catch (e) { console.warn('[auth]', e); }
@@ -65,8 +65,7 @@ export async function initAccount() {
 
   auth.onChange((event) => {
     renderButton();
-    if (event === 'PASSWORD_RECOVERY') openAuth('recovery');
-    else if (event === 'SIGNED_IN' && !els.overlay.hidden && mode !== 'recovery') closeAuth();
+    if (event === 'PASSWORD_RECOVERY') location.hash = '#/new-password';
   });
 
   // ошибка из ссылки в письме (например, ссылка устарела)
@@ -74,9 +73,9 @@ export async function initAccount() {
   const h = new URLSearchParams(location.hash.replace(/^#/, ''));
   const errText = q.get('error_description') || h.get('error_description');
   if (errText) {
-    history.replaceState(null, '', location.pathname + '#/');
-    openAuth('signin');
-    showMsg(/expired|invalid/i.test(errText) ? 'Ссылка из письма устарела или уже использована. Войди или запроси новую.' : errText, 'error');
+    history.replaceState(null, '', location.pathname + '#/login');
+    notice = { kind: 'error', text: /expired|invalid/i.test(errText)
+      ? 'Ссылка из письма устарела или уже использована. Войди или запроси новую.' : errText };
   }
 }
 
@@ -85,93 +84,201 @@ export const onChange = auth.onChange;
 function renderButton() {
   const u = auth.user();
   const p = auth.currentProfile();
-  if (!u) { els.btn.innerHTML = 'Войти'; els.btn.classList.remove('signed-in'); els.btn.title = ''; return; }
+  if (!u) {
+    els.btn.innerHTML = 'Войти'; els.btn.classList.remove('signed-in'); els.btn.title = '';
+    els.btn.setAttribute('href', '#/login'); els.btn.removeAttribute('aria-haspopup');
+    return;
+  }
   const name = p?.display_name || u.email.split('@')[0];
   els.btn.classList.add('signed-in');
   els.btn.title = u.email;
+  els.btn.setAttribute('href', '#/me'); els.btn.setAttribute('aria-haspopup', 'menu');
   els.btn.innerHTML = `<span class="avatar">${esc(name[0].toUpperCase())}</span><span class="account-name">${esc(name)}</span>`;
 }
 
 // ---------------------------------------------------------------------
-// Окно входа
+// Страницы входа
 // ---------------------------------------------------------------------
-export async function openAuth(m = 'signin') {
-  mode = m;
-  els.menu.hidden = true;
-  els.overlay.hidden = false;
-  document.body.classList.add('modal-open');
-  els.box.innerHTML = await authHtml(m);
-  els.box.querySelector('input')?.focus();
-}
-function closeAuth() {
-  els.overlay.hidden = true;
-  document.body.classList.remove('modal-open');
-}
-function showMsg(text, kind = 'info') {
-  const el = els.box.querySelector('.auth-msg');
-  if (el) { el.textContent = text; el.className = `auth-msg ${kind}`; el.hidden = false; }
-}
+const field = (label, input, extra = '') => `<label class="auth-field"><span>${label}</span>${input}${extra}</label>`;
+const pwInput = (name, autocomplete, id) => `<span class="pw-wrap">
+    <input name="${name}" id="${id}" type="password" autocomplete="${autocomplete}" required>
+    <button type="button" class="pw-toggle" data-pw="${id}" aria-label="Показать пароль" title="Показать пароль">👁</button></span>`;
+const emailInput = (value = '') =>
+  `<input name="email" type="email" autocomplete="username" inputmode="email" required value="${esc(value)}">`;
 
-async function authHtml(m) {
-  const close = '<button type="button" class="auth-close" data-account="close" aria-label="Закрыть">×</button>';
-  const email = `<label>Почта<input name="email" type="email" autocomplete="email" required value="${esc(lastEmail)}"></label>`;
-  const msg = '<p class="auth-msg" hidden></p>';
-  if (m === 'reset') return `${close}<form data-form="reset"><h2>Сброс пароля</h2>
-    <p class="auth-hint">Пришлём ссылку, по которой можно задать новый пароль.</p>
-    ${email}${msg}<button class="ctl-btn primary auth-submit">Отправить ссылку</button>
-    <p class="auth-switch"><a href="#" data-account="signin">Вернуться ко входу</a></p></form>`;
-  if (m === 'recovery') return `${close}<form data-form="recovery"><h2>Новый пароль</h2>
-    <label>Пароль<input name="password" type="password" autocomplete="new-password" minlength="6" required></label>
-    ${msg}<button class="ctl-btn primary auth-submit">Сохранить</button></form>`;
-  if (m === 'sent') return `${close}<div class="auth-sent"><h2>Проверь почту</h2>
-    <p>Мы отправили письмо на <b>${esc(lastEmail)}</b>. Открой ссылку из него — и ты внутри.</p>
-    <p class="auth-hint">Письма нет? Проверь «Спам». Ссылка действует ограниченное время.</p>
-    <button class="ctl-btn" data-account="signin">Ко входу</button></div>`;
+// Возвращает true, если маршрут обработан (иначе app.js покажет главную).
+export async function renderAuthPage(container, page) {
+  clearInterval(timer);
+  const pend = auth.pending();
+  // вошедшему пользователю страницы входа не нужны
+  if (auth.user() && page !== 'new-password') { goBackAfterAuth(); return; }
+  if (page === 'check-email' && !pend) { location.hash = '#/login'; return; }
 
-  const signup = m === 'signup';
-  const prov = await auth.providers();
-  const social = prov.google
-    ? `<button type="button" class="ctl-btn auth-provider" data-provider="google"><b>G</b> Продолжить с Google</button><div class="auth-or">или</div>` : '';
-  return `${close}<form data-form="${m}">
-    <div class="auth-tabs" role="tablist">
-      <button type="button" role="tab" class="${signup ? '' : 'active'}" data-account="signin">Вход</button>
-      <button type="button" role="tab" class="${signup ? 'active' : ''}" data-account="signup">Регистрация</button>
-    </div>
-    <p class="auth-hint">${signup
-      ? 'Аккаунт нужен для тестов, подбора слабых тем и рекомендаций. Библиотека открыта и без него.'
-      : 'Войди, чтобы сохранять прогресс и проходить тесты.'}</p>
-    ${social}
-    ${signup ? '<label>Как тебя зовут<input name="name" autocomplete="nickname" maxlength="60"></label>' : ''}
-    ${email}
-    <label>Пароль<input name="password" type="password" autocomplete="${signup ? 'new-password' : 'current-password'}" minlength="6" required></label>
-    ${msg}
-    <button class="ctl-btn primary auth-submit">${signup ? 'Создать аккаунт' : 'Войти'}</button>
-    ${signup ? '' : '<p class="auth-switch"><a href="#" data-account="reset">Забыл пароль?</a></p>'}
-  </form>`;
-}
+  const msg = notice; notice = null;
+  const msgHtml = `<p class="auth-msg ${msg?.kind || ''}" ${msg ? '' : 'hidden'} role="status">${esc(msg?.text || '')}</p>`;
+  let html = '';
 
-async function onSubmit(e) {
-  e.preventDefault();
-  const form = e.target;
-  const f = Object.fromEntries(new FormData(form));
-  if (f.email) lastEmail = f.email.trim();
-  const btn = form.querySelector('.auth-submit');
-  btn.disabled = true;
-  try {
-    const kind = form.dataset.form;
-    if (kind === 'signin') { await auth.signIn(lastEmail, f.password); closeAuth(); }
-    else if (kind === 'signup') {
-      const { needsConfirm } = await auth.signUp(lastEmail, f.password, f.name?.trim());
-      if (needsConfirm) openAuth('sent');
-      else { closeAuth(); location.hash = '#/me'; }
-    } else if (kind === 'reset') { await auth.resetPassword(lastEmail); openAuth('sent'); }
-    else if (kind === 'recovery') { await auth.updatePassword(f.password); closeAuth(); location.hash = '#/me'; }
-  } catch (err) {
-    showMsg(err.message, 'error');
-  } finally {
-    btn.disabled = false;
+  if (page === 'login') {
+    const prov = await auth.providers();
+    html = `<h1>Вход</h1>
+      <p class="auth-hint">Войди, чтобы сохранять прогресс и проходить тесты. Библиотека открыта и без аккаунта.</p>
+      ${pend ? `<div class="auth-pending">Ждём подтверждения почты <b>${esc(pend.email)}</b>.
+        <a href="#/check-email">Отправить письмо ещё раз</a></div>` : ''}
+      ${prov.google ? '<button type="button" class="ctl-btn auth-provider" data-provider="google"><b>G</b> Войти через Google</button><div class="auth-or">или по почте</div>' : ''}
+      <form data-form="login" novalidate>
+        ${field('Почта', emailInput(pend?.email))}
+        ${field('Пароль', pwInput('password', 'current-password', 'pw-login'))}
+        ${msgHtml}
+        <button class="ctl-btn primary auth-submit" data-cooldown="signin">Войти</button>
+      </form>
+      <p class="auth-switch"><a href="#/reset">Забыл пароль?</a></p>
+      <p class="auth-switch">Нет аккаунта? <a href="#/register">Зарегистрироваться</a></p>`;
+  } else if (page === 'register') {
+    html = `<h1>Регистрация</h1>
+      <p class="auth-hint">Аккаунт нужен для тестов, подбора слабых тем и рекомендаций.</p>
+      <form data-form="register" novalidate>
+        ${field('Как тебя зовут', '<input name="name" autocomplete="nickname" maxlength="60">')}
+        ${field('Почта', emailInput(pend?.email), '<small class="auth-help">На неё придёт ссылка для подтверждения.</small>')}
+        ${field('Пароль', pwInput('password', 'new-password', 'pw-new'),
+          `<small class="auth-help pw-rule" data-rule>Минимум ${MIN_PASSWORD} символов, буквы и цифры.</small>`)}
+        ${field('Повтори пароль', pwInput('password2', 'new-password', 'pw-new2'), '<small class="auth-help" data-match></small>')}
+        ${msgHtml}
+        <button class="ctl-btn primary auth-submit" data-cooldown="email">Создать аккаунт</button>
+      </form>
+      <p class="auth-switch">Уже есть аккаунт? <a href="#/login">Войти</a></p>`;
+  } else if (page === 'check-email') {
+    html = `<h1>Проверь почту</h1>
+      <p>Мы отправили ссылку на <b>${esc(pend.email)}</b>. Открой её — и аккаунт подтвердится, а ты сразу войдёшь.</p>
+      <p class="auth-hint">Письма нет? Проверь «Спам» и «Промоакции». Ссылка действует 24 часа.</p>
+      ${msgHtml}
+      <form data-form="resend"><button class="ctl-btn auth-submit" data-cooldown="email">Отправить письмо ещё раз</button></form>
+      <p class="auth-switch"><a href="#/login">Я подтвердил — войти</a> · <a href="#" data-action-auth="change-email">Указать другую почту</a></p>`;
+  } else if (page === 'reset') {
+    html = `<h1>Сброс пароля</h1>
+      <p class="auth-hint">Пришлём ссылку, по которой можно задать новый пароль.</p>
+      <form data-form="reset" novalidate>
+        ${field('Почта', emailInput(pend?.email))}
+        ${msgHtml}
+        <button class="ctl-btn primary auth-submit" data-cooldown="email">Отправить ссылку</button>
+      </form>
+      <p class="auth-switch"><a href="#/login">Вернуться ко входу</a></p>`;
+  } else if (page === 'new-password') {
+    if (!auth.user()) { notice = { kind: 'error', text: 'Открой ссылку из письма ещё раз — она нужна, чтобы сменить пароль.' }; location.hash = '#/reset'; return; }
+    html = `<h1>Новый пароль</h1>
+      <form data-form="new-password" novalidate>
+        ${field('Новый пароль', pwInput('password', 'new-password', 'pw-rec'),
+          `<small class="auth-help pw-rule" data-rule>Минимум ${MIN_PASSWORD} символов, буквы и цифры.</small>`)}
+        ${field('Повтори пароль', pwInput('password2', 'new-password', 'pw-rec2'), '<small class="auth-help" data-match></small>')}
+        ${msgHtml}
+        <button class="ctl-btn primary auth-submit">Сохранить пароль</button>
+      </form>`;
   }
+
+  container.innerHTML = `<div class="term-page pane auth-page">${html}</div>`;
+  bindAuthPage(container.querySelector('.auth-page'), page);
 }
+
+function passwordProblem(pw) {
+  if (pw.length < MIN_PASSWORD) return `Пароль короче ${MIN_PASSWORD} символов.`;
+  if (!/\d/.test(pw) || !/\p{L}/u.test(pw)) return 'Добавь в пароль и буквы, и цифры.';
+  return null;
+}
+
+function bindAuthPage(root, page) {
+  const form = root.querySelector('form');
+  const btn = root.querySelector('.auth-submit');
+  const show = (text, kind = 'error') => {
+    const el = root.querySelector('.auth-msg');
+    el.textContent = text; el.className = `auth-msg ${kind}`; el.hidden = false;
+  };
+
+  // показать/скрыть пароль
+  root.addEventListener('click', (e) => {
+    const t = e.target.closest('.pw-toggle');
+    if (t) {
+      const input = root.querySelector(`#${t.dataset.pw}`);
+      const visible = input.type === 'text';
+      input.type = visible ? 'password' : 'text';
+      t.classList.toggle('on', !visible);
+      t.setAttribute('aria-label', visible ? 'Показать пароль' : 'Скрыть пароль');
+    }
+    const p = e.target.closest('[data-provider]');
+    if (p) auth.signInWithProvider(p.dataset.provider).catch((err) => show(err.message));
+    if (e.target.closest('[data-action-auth="change-email"]')) { e.preventDefault(); auth.clearPending(); go('register'); }
+  });
+
+  // живые подсказки к паролю
+  const pw = form?.querySelector('[name=password]'), pw2 = form?.querySelector('[name=password2]');
+  const rule = root.querySelector('[data-rule]'), match = root.querySelector('[data-match]');
+  const check = () => {
+    if (rule && pw.value) { const bad = passwordProblem(pw.value); rule.classList.toggle('ok', !bad); }
+    if (match && pw2.value) {
+      const same = pw.value === pw2.value;
+      match.textContent = same ? 'Пароли совпадают ✓' : 'Пароли не совпадают';
+      match.className = `auth-help ${same ? 'ok' : 'bad'}`;
+    }
+  };
+  pw?.addEventListener('input', check); pw2?.addEventListener('input', check);
+
+  // обратный отсчёт на кнопке, если действие на паузе
+  const label = btn?.textContent;
+  const tick = () => {
+    const left = btn?.dataset.cooldown ? auth.cooldownLeft(btn.dataset.cooldown) : 0;
+    if (!btn) return;
+    btn.disabled = left > 0 || btn.dataset.busy === '1';
+    btn.textContent = left ? `${label} · ${left} с` : label;
+  };
+  clearInterval(timer); timer = setInterval(tick, 1000); tick();
+
+  form?.addEventListener('submit', async (e) => {
+    e.preventDefault();
+    if (btn.disabled) return;
+    const f = Object.fromEntries(new FormData(form));
+    const email = (f.email || '').trim();
+    if ('email' in f && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) return show('Проверь адрес почты.');
+    if (page === 'login' && !f.password) return show('Введи пароль.');
+    if (page === 'register' || page === 'new-password') {
+      const bad = passwordProblem(f.password);
+      if (bad) return show(bad);
+      if (f.password !== f.password2) return show('Пароли не совпадают.');
+    }
+    btn.dataset.busy = '1'; tick();
+    try {
+      if (page === 'login') {
+        await auth.guarded('signin', () => auth.signIn(email, f.password));
+        goBackAfterAuth();
+      } else if (page === 'register') {
+        const { needsConfirm } = await auth.guarded('email', () => auth.signUp(email, f.password, f.name?.trim()));
+        if (needsConfirm) go('check-email'); else goBackAfterAuth();
+      } else if (page === 'resend') {
+        await auth.guarded('email', () => auth.resendConfirmation(auth.pending().email));
+        show('Письмо отправлено ещё раз.', 'ok');
+      } else if (page === 'check-email') {
+        await auth.guarded('email', () => auth.resendConfirmation(auth.pending().email));
+        show('Письмо отправлено ещё раз.', 'ok');
+      } else if (page === 'reset') {
+        await auth.guarded('email', () => auth.resetPassword(email));
+        show(`Если ${email} зарегистрирована, на неё придёт ссылка для смены пароля.`, 'ok');
+      } else if (page === 'new-password') {
+        await auth.updatePassword(f.password);
+        notice = { kind: 'ok', text: 'Пароль изменён.' };
+        location.hash = '#/me';
+      }
+    } catch (err) {
+      if (/не подтверждена/.test(err.message) && email) {
+        // вход до подтверждения: запоминаем статус и предлагаем письмо ещё раз
+        localStorage.setItem('ss.pendingSignup', JSON.stringify({ email, at: Date.now() }));
+        return go('check-email', { kind: 'error', text: 'Почта ещё не подтверждена. Открой ссылку из письма или отправь его ещё раз.' });
+      }
+      show(err.message);
+    } finally {
+      btn.dataset.busy = ''; tick();
+    }
+  });
+}
+
+// сообщение «Пароль изменён» и т. п. на странице профиля
+export function takeNotice() { const n = notice; notice = null; return n; }
 
 // ---------------------------------------------------------------------
 // Страница профиля
@@ -182,8 +289,8 @@ export function renderProfilePage(container) {
     container.innerHTML = `<div class="term-page pane profile-page">
       <h1>Мой профиль</h1>
       <p>Войди или зарегистрируйся — тогда здесь появятся тесты, слабые темы и подборка уроков по твоим интересам.</p>
-      <p class="picker-row"><button class="ctl-btn primary" data-account="signin">Войти</button>
-      <button class="ctl-btn" data-account="signup">Регистрация</button></p></div>`;
+      <p class="picker-row"><a class="ctl-btn primary" href="#/login">Войти</a>
+      <a class="ctl-btn" href="#/register">Регистрация</a></p></div>`;
     return;
   }
   const p = auth.currentProfile() || {};
@@ -195,6 +302,7 @@ export function renderProfilePage(container) {
       <div><h1>${esc(p.display_name || 'Мой профиль')}</h1>
       <p class="ctl-hint">${esc(u.email)} · <span class="chip">${ROLE_LABEL[p.role] || 'Студент'}</span></p></div>
     </div>
+    ${(() => { const n = takeNotice(); return n ? `<p class="auth-msg ${n.kind}">${esc(n.text)}</p>` : ''; })()}
     <form id="profile-form" class="profile-form">
       <label>Имя<input name="display_name" maxlength="60" value="${esc(p.display_name)}"></label>
       <label>Класс
