@@ -4,6 +4,7 @@ import * as data from './data.js';
 import { WIKI_RE } from './data.js';
 import { loadScene } from './scenes/index.js';
 import { createUI } from './ui.js';
+import { renderAdminPage } from './admin.js';
 import { initAccount, renderProfilePage, renderAuthPage, AUTH_PAGES, onChange as onAccountChange } from './account.js';
 
 const $ = (sel) => document.querySelector(sel);
@@ -49,6 +50,7 @@ async function route() {
   const [, a, b] = location.hash.replace(/^#/, '').split('/');
   if (a === 'term' && b) return showTermPage(b);
   if (a === 'me') return showProfile();
+  if (a === 'admin') return showAdmin();
   if (AUTH_PAGES.includes(a)) return showAuthPage(a);
   const course = data.course(a);
   if (!course) return showHome();
@@ -62,6 +64,7 @@ function setChrome(mode) {
   els.workspace.hidden = mode !== 'workspace';
   els.courseSelect.hidden = els.toggleNav.hidden = mode !== 'workspace';
   document.body.classList.remove('nav-open');
+  els.home.classList.remove('admin-mode');
 }
 
 // ---------- главная ----------
@@ -100,6 +103,16 @@ function showProfile() {
   els.home.classList.add('term-mode');
   document.title = 'Мой профиль — StudyScope';
   renderProfilePage(els.courseList);
+}
+
+// отладка базы (только admin)
+function showAdmin() {
+  disposeScene();
+  state.course = state.lesson = null;
+  setChrome('home');
+  els.home.classList.add('term-mode', 'admin-mode');
+  document.title = 'База данных — StudyScope';
+  renderAdminPage(els.courseList);
 }
 
 // вход, регистрация, сброс пароля — отдельные страницы
@@ -588,7 +601,7 @@ async function init() {
   await initAccount();
   onAccountChange((event) => {
     const page = location.hash.replace(/^#\/?/, '').split('/')[0];
-    if ((page === 'me' || AUTH_PAGES.includes(page)) && event !== 'PROFILE_UPDATED' && event !== 'PASSWORD_RECOVERY') route();
+    if ((page === 'me' || page === 'admin' || AUTH_PAGES.includes(page)) && event !== 'PROFILE_UPDATED' && event !== 'PASSWORD_RECOVERY') route();
   });
   route();
   const isMac = /Mac|iPhone|iPad/.test(navigator.platform);

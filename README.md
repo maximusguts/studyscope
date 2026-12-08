@@ -87,7 +87,19 @@ export function mount(container, params, ui, ctx) {
 1. `supabase/migrations/0001_init.sql` — схема.
 2. `supabase/migrations/0002_grants.sql` — права ролей Data API, коды тем.
 3. `supabase/migrations/0003_role_admin_bootstrap.sql` — роль можно назначить из SQL Editor (первый админ).
-4. `supabase/seed.sql` — контент из `content/`. Пересобрать: `python3 tools/build_seed.py`, затем снова выполнить (строки обновляются, не дублируются).
+4. `supabase/migrations/0004_admin_debug.sql` — админу доступны все таблицы, функции для страницы отладки.
+5. `supabase/seed.sql` — контент из `content/`. Пересобрать: `python3 tools/build_seed.py`, затем снова выполнить (строки обновляются, не дублируются).
+
+### Доступы
+
+| Кто | Как | Что может |
+|---|---|---|
+| Сайт (любой посетитель) | publishable key в `js/config.js` | только то, что разрешает RLS: читать библиотеку |
+| Студент / редактор / админ | вход на сайте | свои данные / контент / всё (роль в `profiles.role`) |
+| Админ в браузере | страница `#/admin` | просмотр и правка всех таблиц, список пользователей |
+| Владелец проекта | панель supabase.com | всё; соавторов добавлять в Organization → Team |
+| Claude Code | MCP-сервер Supabase (`.mcp.json`, вход через OAuth) | SQL, миграции, логи — только в этом проекте |
+| Серверные функции | секретный ключ `sb_secret_…`, подставляется Supabase автоматически | в обход RLS; **никогда** не класть в репозиторий и не пересылать |
 
 ## План
 

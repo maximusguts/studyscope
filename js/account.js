@@ -40,6 +40,7 @@ export async function initAccount() {
       <a id="account-btn" class="account-btn" href="#/login"></a>
       <div id="account-menu" class="account-menu" role="menu" hidden>
         <a href="#/me" role="menuitem">Мой профиль</a>
+        <a href="#/admin" role="menuitem" data-admin-only hidden>База данных</a>
         <button data-account="signout" role="menuitem">Выйти</button>
       </div>
     </div>`);
@@ -90,6 +91,7 @@ function renderButton() {
     return;
   }
   const name = p?.display_name || u.email.split('@')[0];
+  els.menu.querySelector('[data-admin-only]').hidden = p?.role !== 'admin';
   els.btn.classList.add('signed-in');
   els.btn.title = u.email;
   els.btn.setAttribute('href', '#/me'); els.btn.setAttribute('aria-haspopup', 'menu');
